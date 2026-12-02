@@ -7,6 +7,7 @@ import {
 } from "next/font/google";
 import "./globals.css";
 import "./vida.css";
+import Analytics from "@/components/Analytics";
 import { AuthProvider } from "@/components/AuthProvider";
 import EditBar from "@/components/editor/EditBar";
 import { EditorProvider } from "@/components/editor/EditorProvider";
@@ -116,6 +117,7 @@ export default async function RootLayout({
               {children}
             </main>
             <Footer />
+            <Analytics />
           </EditorProvider>
         </AuthProvider>
       </body>

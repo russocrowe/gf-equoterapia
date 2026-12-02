@@ -27,6 +27,11 @@ const icon = {
       <path d="m21 16-5-5-9 9" />
     </>
   ),
+  chart: (
+    <>
+      <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+    </>
+  ),
   pin: (
     <>
       <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z" />
@@ -83,6 +88,10 @@ const groups: { title?: string; items: Item[] }[] = [
       { href: "/admin/materias", label: "Matérias", icon: "news" },
       { href: "/admin/imagens", label: "Imagens do site", icon: "image" },
     ],
+  },
+  {
+    title: "Resultados",
+    items: [{ href: "/admin/visitas", label: "Visitas", icon: "chart" }],
   },
   {
     title: "Configurações",

@@ -22,7 +22,7 @@ export default function KnowledgeBand() {
               as="p"
               className="mb-7 max-w-[30rem] text-[16.5px] leading-relaxed text-white/90"
             />
-            <Link href="/equoterapia" className="btn btn-light">
+            <Link href="/equoterapia" className="btn btn-light" data-track="Botão Explore nosso Blog (faixa azul)">
               <T k="sobre.band.link" /> <span aria-hidden>→</span>
             </Link>
           </div>

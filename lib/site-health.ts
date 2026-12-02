@@ -1,3 +1,4 @@
+import { isLive } from "@/lib/post-status";
 import { contentKeys } from "@/lib/content-defaults";
 import { getAllPostsAdmin } from "@/lib/posts";
 import {
@@ -132,8 +133,8 @@ export async function getSiteHealth(options: {
     (key) => typeof storedContent[key] === "string",
   ).length;
 
-  const published = posts.filter((p) => p.published);
-  const drafts = posts.filter((p) => !p.published);
+  const published = posts.filter((p) => isLive(p));
+  const drafts = posts.filter((p) => !isLive(p));
   const defaultCover = Boolean(images.get("materia_padrao"));
   const withoutCover = published.filter(
     (p) => !p.cover_image && !defaultCover,

@@ -20,6 +20,7 @@ import {
 import { plainText, sanitizeRich } from "@/lib/rich-text";
 import { centerInfoKeys } from "@/lib/site-config";
 import { isSiteImageKey, siteImageMeta } from "@/lib/site-image-keys";
+import { fromLocalInput } from "@/lib/schedule";
 import { slugify } from "@/lib/slug";
 import { parseTags } from "@/lib/tags";
 import { createClient } from "@/lib/supabase/server";
@@ -30,7 +31,7 @@ export type FormState = { ok: boolean; message: string } | null;
 // Matérias
 // ---------------------------------------------------------------------------
 
-type PostIntent = "save" | "publish" | "unpublish";
+type PostIntent = "save" | "publish" | "unpublish" | "schedule" | "unschedule";
 
 const MAX_TITLE = 120;
 const MAX_EXCERPT = 300;
@@ -67,6 +68,20 @@ function readPostInput(
   const published =
     intent === "publish" ? true : intent === "unpublish" ? false : wasPublished;
 
+  // Agendamento: "schedule" marca o horário; publicar, voltar a rascunho e cancelar o limpam;
+  // "save" não mexe (a matéria agendada continua agendada).
+  let scheduledAt: string | null | undefined;
+  if (intent === "schedule") {
+    const when = fromLocalInput(String(formData.get("scheduled_at") ?? ""));
+    if (!when) return { error: "Escolha o dia e a hora em que a matéria deve aparecer no site." };
+    if (new Date(when).getTime() < Date.now() + 60 * 1000) {
+      return { error: "Esse horário já passou. Escolha uma data futura ou use \"Publicar agora\"." };
+    }
+    scheduledAt = when;
+  } else if (intent === "publish" || intent === "unpublish" || intent === "unschedule") {
+    scheduledAt = null;
+  }
+
   return {
     input: {
       slug,
@@ -78,6 +93,7 @@ function readPostInput(
       cover_image: cover || null,
       featured: formData.get("featured") === "on",
       published,
+      scheduled_at: scheduledAt,
       author_name: String(formData.get("author_name") ?? "").trim() || null,
       author_role: String(formData.get("author_role") ?? "").trim() || null,
       reviewed_by: String(formData.get("reviewed_by") ?? "").trim() || null,
@@ -100,7 +116,12 @@ async function savePost(id: string | null, formData: FormData): Promise<FormStat
 
   const rawIntent = String(formData.get("intent") ?? "save");
   const intent: PostIntent =
-    rawIntent === "publish" || rawIntent === "unpublish" ? rawIntent : "save";
+    rawIntent === "publish" ||
+    rawIntent === "unpublish" ||
+    rawIntent === "schedule" ||
+    rawIntent === "unschedule"
+      ? rawIntent
+      : "save";
 
   const existing = id ? await getPostByIdAdmin(id) : null;
   if (id && !existing) return { ok: false, message: "Essa matéria não existe mais." };
@@ -109,6 +130,19 @@ async function savePost(id: string | null, formData: FormData): Promise<FormStat
   if ("error" in parsed) return { ok: false, message: parsed.error };
 
   const supabase = await createClient();
+
+  // Sem a migration 0007 o banco não guarda o horário: avisa em vez de salvar sem agendar.
+  if (intent === "schedule") {
+    const { error: probe } = await supabase.from("posts").select("scheduled_at").limit(1);
+    if (probe && (probe.message ?? "").includes("scheduled_at")) {
+      return {
+        ok: false,
+        message:
+          "O agendamento ainda não foi ativado no banco de dados. Rode o SQL da migration 0007 no Supabase e tente de novo.",
+      };
+    }
+  }
+
   try {
     if (id) await updatePost(supabase, id, parsed.input, existing?.published ?? false);
     else await createPost(supabase, parsed.input);
@@ -127,7 +161,13 @@ async function savePost(id: string | null, formData: FormData): Promise<FormStat
 
   revalidatePosts(parsed.input.slug, existing?.slug);
   const notice =
-    intent === "publish" ? "publicada" : intent === "unpublish" ? "rascunho" : "salva";
+    intent === "publish"
+      ? "publicada"
+      : intent === "unpublish" || intent === "unschedule"
+        ? "rascunho"
+        : intent === "schedule"
+          ? "agendada"
+          : "salva";
   redirect(`/admin/materias?aviso=${notice}`);
 }
 

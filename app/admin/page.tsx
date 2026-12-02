@@ -1,3 +1,4 @@
+import { isLive, isScheduledAhead } from "@/lib/post-status";
 import Link from "next/link";
 import { hasMfa, requireAdminPage } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
@@ -236,7 +237,7 @@ export default async function AdminOverviewPage() {
                       {post.title}
                     </p>
                     <p className="text-[13px] text-muted">
-                      {post.published ? "Publicada" : "Rascunho"}
+                      {isLive(post) ? "Publicada" : isScheduledAhead(post) ? "Agendada" : "Rascunho"}
                       {post.published_at ? ` · ${formatDate(post.published_at)}` : ""}
                     </p>
                   </div>

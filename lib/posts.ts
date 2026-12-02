@@ -1,6 +1,8 @@
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+export { isLive, isScheduledAhead } from "@/lib/post-status";
+
 export type Post = {
   id: string;
   slug: string;
@@ -22,6 +24,8 @@ export type Post = {
   tags: string[];
   // Pode faltar até a migration 0006 rodar; ausente equivale a "mostrar".
   show_category?: boolean | null;
+  // Horário em que a matéria aparece sozinha no site (ausente até a migration 0007).
+  scheduled_at?: string | null;
 };
 
 export type PostInput = {
@@ -40,6 +44,8 @@ export type PostInput = {
   reviewed_role?: string | null;
   tags?: string[];
   show_category?: boolean;
+  // Agendamento: texto ISO marca o horário; null desmarca; ausente deixa como está.
+  scheduled_at?: string | null;
 };
 
 // Categoria que deve aparecer no site (vazia quando está escondida ou em branco).
@@ -54,31 +60,48 @@ export function estimateReadMinutes(content: string): number {
   return Math.max(1, Math.round(words / 200));
 }
 
+type QueryError = { code?: string; message?: string } | null;
+
+// Enquanto a migration 0007 não rodou, a coluna scheduled_at não existe: as consultas
+// voltam ao modo antigo (só publicadas) em vez de quebrar o site.
+function missingScheduleColumn(error: QueryError): boolean {
+  return Boolean(error) && (error?.message ?? "").includes("scheduled_at");
+}
+
+// Matérias visíveis ao público: publicadas ou agendadas cujo horário já chegou.
+function liveQuery(supabase: SupabaseClient, scheduling: boolean) {
+  const base = supabase.from("posts").select("*");
+  return scheduling
+    ? base.or(`published.eq.true,scheduled_at.lte.${new Date().toISOString()}`)
+    : base.eq("published", true);
+}
+
 export async function getPublishedPosts(): Promise<Post[]> {
   const supabase = await createServerSupabase();
-  const { data, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("published", true)
-    .order("published_at", { ascending: false });
-
-  if (error) throw error;
-  return data ?? [];
+  for (const scheduling of [true, false]) {
+    const { data, error } = await liveQuery(supabase, scheduling).order("published_at", {
+      ascending: false,
+    });
+    if (error && scheduling && missingScheduleColumn(error)) continue;
+    if (error) throw error;
+    return data ?? [];
+  }
+  return [];
 }
 
 export async function getFeaturedPost(): Promise<Post | null> {
   const supabase = await createServerSupabase();
-  const { data, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("published", true)
-    .eq("featured", true)
-    .order("published_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) throw error;
-  return data;
+  for (const scheduling of [true, false]) {
+    const { data, error } = await liveQuery(supabase, scheduling)
+      .eq("featured", true)
+      .order("published_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error && scheduling && missingScheduleColumn(error)) continue;
+    if (error) throw error;
+    return data;
+  }
+  return null;
 }
 
 export async function getRelatedPosts(
@@ -86,44 +109,37 @@ export async function getRelatedPosts(
   excludeId: string,
 ): Promise<Post[]> {
   const supabase = await createServerSupabase();
-  const { data, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("published", true)
-    .eq("category", category)
-    .neq("id", excludeId)
-    .order("published_at", { ascending: false })
-    .limit(3);
-
-  if (error) throw error;
-
-  if (!data || data.length < 3) {
-    const { data: fallback, error: fallbackError } = await supabase
-      .from("posts")
-      .select("*")
-      .eq("published", true)
+  for (const scheduling of [true, false]) {
+    const { data, error } = await liveQuery(supabase, scheduling)
+      .eq("category", category)
       .neq("id", excludeId)
       .order("published_at", { ascending: false })
       .limit(3);
+    if (error && scheduling && missingScheduleColumn(error)) continue;
+    if (error) throw error;
 
-    if (fallbackError) throw fallbackError;
-    return fallback ?? [];
+    if (!data || data.length < 3) {
+      const { data: fallback, error: fallbackError } = await liveQuery(supabase, scheduling)
+        .neq("id", excludeId)
+        .order("published_at", { ascending: false })
+        .limit(3);
+      if (fallbackError) throw fallbackError;
+      return fallback ?? [];
+    }
+    return data;
   }
-
-  return data;
+  return [];
 }
 
 export async function getPostBySlug(slug: string): Promise<Post | null> {
   const supabase = await createServerSupabase();
-  const { data, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("slug", slug)
-    .eq("published", true)
-    .maybeSingle();
-
-  if (error) throw error;
-  return data;
+  for (const scheduling of [true, false]) {
+    const { data, error } = await liveQuery(supabase, scheduling).eq("slug", slug).maybeSingle();
+    if (error && scheduling && missingScheduleColumn(error)) continue;
+    if (error) throw error;
+    return data;
+  }
+  return null;
 }
 
 // --- Admin (authenticated) queries ---
@@ -154,7 +170,7 @@ export async function getPostByIdAdmin(id: string): Promise<Post | null> {
 // Colunas opcionais criadas por migrations posteriores (0005 tags, 0006
 // show_category). Enquanto uma delas não existe no banco, salva sem ela em vez
 // de falhar.
-const OPTIONAL_COLUMNS = ["tags", "show_category"];
+const OPTIONAL_COLUMNS = ["tags", "show_category", "scheduled_at"];
 
 type DbError = { code?: string; message?: string } | null;
 
@@ -183,7 +199,7 @@ export async function createPost(
 ) {
   const row = {
     ...input,
-    published_at: input.published ? new Date().toISOString() : null,
+    published_at: input.published ? new Date().toISOString() : (input.scheduled_at ?? null),
   };
   const error = await saveWithoutMissingColumns(row, (r) =>
     supabase.from("posts").insert(r),
@@ -197,10 +213,16 @@ export async function updatePost(
   input: PostInput,
   wasPublished: boolean,
 ) {
+  // Data de publicação: agora, ao publicar; o horário marcado, ao agendar; vazia, se o
+  // agendamento for cancelado.
+  let publishedAt: string | null | undefined;
+  if (input.published && !wasPublished) publishedAt = new Date().toISOString();
+  else if (!input.published && input.scheduled_at) publishedAt = input.scheduled_at;
+  else if (!input.published && input.scheduled_at === null && !wasPublished) publishedAt = null;
+
   const row = {
     ...input,
-    published_at:
-      input.published && !wasPublished ? new Date().toISOString() : undefined,
+    published_at: publishedAt,
     updated_at: new Date().toISOString(),
   };
   const error = await saveWithoutMissingColumns(row, (r) =>

@@ -7,7 +7,14 @@ import CoverUploader from "@/components/admin/post/CoverUploader";
 import TagInput from "@/components/admin/post/TagInput";
 import ImageFramer, { type AspectOption, type FramedImage } from "@/components/ImageFramer";
 import { MAX_RAW_BYTES, uploadPostBlob, uploadPostImage } from "@/lib/image-upload";
+import { isLive, isScheduledAhead } from "@/lib/post-status";
 import { isFramable } from "@/lib/site-image-keys";
+import {
+  daysFromNowAtNine,
+  formatScheduleLong,
+  nextMondayAtNine,
+  toLocalInput,
+} from "@/lib/schedule";
 import type { Post } from "@/lib/posts";
 import { slugify } from "@/lib/slug";
 import { createClient } from "@/lib/supabase/client";
@@ -102,10 +109,13 @@ export default function PostForm({
   post,
   action,
   suggestions,
+  nextSlot,
 }: {
   post?: Post;
   action: (previous: FormState, formData: FormData) => Promise<FormState>;
   suggestions: { categories: string[]; tags: string[] };
+  // Horário sugerido para a próxima da fila (valor de datetime-local, horário de Brasília).
+  nextSlot?: string;
 }) {
   const initial = useMemo(() => initialDraft(post), [post]);
   const [draft, setDraft] = useState<Draft>(initial);
@@ -122,7 +132,11 @@ export default function PostForm({
   const imageInput = useRef<HTMLInputElement>(null);
   const imageCursor = useRef<number>(0);
   const storageKey = `gf-post-draft:${post?.id ?? "new"}`;
-  const published = Boolean(post?.published);
+  const published = post ? isLive(post) : false;
+  const scheduledAhead = post ? isScheduledAhead(post) : false;
+  const [scheduledAt, setScheduledAt] = useState(
+    post && scheduledAhead ? toLocalInput(post.scheduled_at) : (nextSlot ?? ""),
+  );
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
@@ -454,7 +468,11 @@ export default function PostForm({
               published ? "bg-forest text-white" : "bg-sand-soft text-gold-ink"
             }`}
           >
-            {published ? "Publicada" : "Rascunho"}
+            {published
+              ? "Publicada"
+              : scheduledAhead
+                ? `Agendada · ${formatScheduleLong(post?.scheduled_at)}`
+                : "Rascunho"}
           </span>
           <span className="text-xs text-muted">
             {words} palavras
@@ -494,6 +512,75 @@ export default function PostForm({
           )}
         </div>
       </div>
+
+      {/* Agendar publicação */}
+      {!published && (
+        <section aria-label="Agendar publicação" className="card flex flex-col gap-3 px-5 py-4">
+          <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+            <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink">
+              Publicar sozinha em (horário de Brasília)
+              <input
+                type="datetime-local"
+                name="scheduled_at"
+                value={scheduledAt}
+                onChange={(event) => setScheduledAt(event.target.value)}
+                className="field !w-auto"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Horários rápidos">
+              {nextSlot && (
+                <button
+                  type="button"
+                  onClick={() => setScheduledAt(nextSlot)}
+                  className="rounded-full border border-rule-strong bg-white px-3.5 py-1.5 text-[13px] font-semibold text-ink hover:border-forest"
+                >
+                  Próxima da fila
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setScheduledAt(daysFromNowAtNine(1))}
+                className="rounded-full border border-rule-strong bg-white px-3.5 py-1.5 text-[13px] font-semibold text-ink hover:border-forest"
+              >
+                Amanhã 9h
+              </button>
+              <button
+                type="button"
+                onClick={() => setScheduledAt(nextMondayAtNine())}
+                className="rounded-full border border-rule-strong bg-white px-3.5 py-1.5 text-[13px] font-semibold text-ink hover:border-forest"
+              >
+                Segunda 9h
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                name="intent"
+                value="schedule"
+                disabled={pending || !scheduledAt}
+                className="btn btn-primary !px-6 !py-2.5 disabled:opacity-60"
+              >
+                {scheduledAhead ? "Reagendar" : "Agendar"}
+              </button>
+              {scheduledAhead && (
+                <button
+                  type="submit"
+                  name="intent"
+                  value="unschedule"
+                  disabled={pending}
+                  className="btn btn-outline !px-6 !py-2.5 disabled:opacity-60"
+                >
+                  Cancelar agendamento
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="text-xs text-muted">
+            A matéria fica escondida até a hora marcada e aparece no site sozinha, sem você
+            precisar fazer nada. Pode agendar várias de uma vez, cada uma com o seu horário.
+          </p>
+        </section>
+      )}
 
       {/* Abas (telas pequenas) */}
       <div role="tablist" aria-label="Modo" className="flex gap-2 xl:hidden">

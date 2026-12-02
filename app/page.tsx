@@ -58,11 +58,11 @@ export default async function Home() {
               className="lead anim-rise max-w-[540px] [animation-delay:.16s]"
             />
             <div className="anim-rise mt-9 flex flex-wrap items-center gap-7 [animation-delay:.24s]">
-              <Link href="/sobre" className="btn btn-primary">
+              <Link href="/sobre" className="btn btn-primary" data-track="Botão Saiba mais (início)">
                 <T k="home.hero.cta" />
                 <span aria-hidden>→</span>
               </Link>
-              <Link href="/equoterapia" className="link-arrow">
+              <Link href="/equoterapia" className="link-arrow" data-track="Link Ler os artigos (início)">
                 <T k="home.hero.cta2" />
               </Link>
             </div>
@@ -180,7 +180,11 @@ export default async function Home() {
                 </>
               }
               cta={
-                <Link href="/equoterapia" className="btn btn-primary">
+                <Link
+                  href="/equoterapia"
+                  className="btn btn-primary"
+                  data-track="Botão Ver todos os artigos (início)"
+                >
                   <T k="home.posts.link" />
                   <span aria-hidden>→</span>
                 </Link>
