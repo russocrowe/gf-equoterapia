@@ -7,7 +7,13 @@ import { getPostBySlug, visibleCategory } from "@/lib/posts";
 import { jsonLd } from "@/lib/json-ld";
 import { getSiteImages } from "@/lib/public-data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
+
+// Nenhuma matéria é gerada de antemão: cada uma é montada na primeira visita e fica em cache
+// (renova a cada minuto e na hora em que o painel salva).
+export function generateStaticParams() {
+  return [];
+}
 
 type Props = {
   params: Promise<{ slug: string }>;

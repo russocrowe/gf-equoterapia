@@ -24,7 +24,8 @@ export default function Brand({
         alt=""
         width={LOGO.width}
         height={LOGO.height}
-        priority
+        priority={!onDark}
+        sizes={`${size}px`}
         style={{ width: size, height: "auto" }}
       />
       <span

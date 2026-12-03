@@ -58,16 +58,16 @@ export default async function EquoterapiaPage({ searchParams }: Props) {
         <div aria-hidden className="pointer-events-none absolute right-[34%] top-20 hidden h-14 w-14 rounded-full bg-coral-soft md:block" />
         <div aria-hidden className="pointer-events-none absolute bottom-12 right-[12%] h-[22px] w-[22px] rounded-full bg-sun" />
         <div className={`${container} relative flex flex-col items-start pb-12 pt-14 md:pt-20`}>
-          <T k="equo.eyebrow" as="p" className="eyebrow eyebrow-pill pill-horse anim-rise" />
+          <T k="equo.eyebrow" as="p" className="eyebrow eyebrow-pill pill-horse" />
           <T
             k="equo.title"
             as="h1"
-            className="hero-title anim-rise my-6 max-w-3xl [animation-delay:.08s]"
+            className="hero-title my-6 max-w-3xl"
           />
           <T
             k="equo.intro"
             as="p"
-            className="lead anim-rise max-w-3xl [animation-delay:.16s]"
+            className="lead max-w-3xl"
           />
           {activeKey && (
             <p className="mt-6 flex flex-wrap items-center gap-3 text-sm">

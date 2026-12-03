@@ -1,17 +1,17 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import type { User } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/client";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 
 export type UserProfile = {
   full_name: string;
@@ -29,38 +29,70 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+// Quem só está lendo o site (sem login) não precisa do Supabase no navegador: o código dele
+// pesa bastante e atrasaria a página. Ele só é carregado quando há uma sessão aberta ou
+// quando a pessoa está nas telas de login, perfil e painel.
+function needsSupabase(pathname: string): boolean {
+  try {
+    if (document.cookie.includes("-auth-token")) return true;
+    if (/^\/(entrar|perfil|admin)(\/|$)/.test(pathname)) return true;
+    if (new URLSearchParams(location.search).has("editar")) return true;
+  } catch {
+    return true;
+  }
+  return false;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
+  const pathname = usePathname();
+  const client = useRef<SupabaseClient | null>(null);
+  const started = useRef(false);
+  const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const loadDetails = useCallback(
-    async (current: User | null) => {
-      if (!current) {
-        setProfile(null);
-        setIsAdmin(false);
-        setLoading(false);
-        return;
-      }
-      const [profileResult, adminResult] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select("full_name, avatar_url")
-          .eq("user_id", current.id)
-          .maybeSingle(),
-        supabase.rpc("is_admin"),
-      ]);
-      setProfile(profileResult.data ?? null);
-      setIsAdmin(adminResult.data === true);
+  // Carrega o Supabase só quando for preciso (uma vez).
+  useEffect(() => {
+    if (started.current) return;
+    if (!needsSupabase(pathname)) {
+      // Visitante comum: sem sessão, nada a carregar.
+      void Promise.resolve().then(() => setLoading(false));
+      return;
+    }
+    started.current = true;
+    void import("@/lib/supabase/client").then(({ createClient }) => {
+      client.current = createClient();
+      setReady(true);
+    });
+  }, [pathname]);
+
+  const loadDetails = useCallback(async (current: User | null) => {
+    const supabase = client.current;
+    if (!current || !supabase) {
+      setProfile(null);
+      setIsAdmin(false);
       setLoading(false);
-    },
-    [supabase],
-  );
+      return;
+    }
+    const [profileResult, adminResult] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("full_name, avatar_url")
+        .eq("user_id", current.id)
+        .maybeSingle(),
+      supabase.rpc("is_admin"),
+    ]);
+    setProfile(profileResult.data ?? null);
+    setIsAdmin(adminResult.data === true);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
+    const supabase = client.current;
+    if (!ready || !supabase) return;
     let active = true;
 
     supabase.auth.getSession().then(({ data }) => {
@@ -85,20 +117,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, [supabase, loadDetails]);
+  }, [ready, loadDetails]);
 
   const refreshProfile = useCallback(async () => {
     await loadDetails(user);
   }, [loadDetails, user]);
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
+    await client.current?.auth.signOut();
     setUser(null);
     setProfile(null);
     setIsAdmin(false);
     router.push("/");
     router.refresh();
-  }, [supabase, router]);
+  }, [router]);
 
   const value = useMemo(
     () => ({ loading, user, profile, isAdmin, refreshProfile, signOut }),

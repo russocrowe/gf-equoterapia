@@ -25,16 +25,16 @@ export default async function SobrePage() {
         <div aria-hidden className="pointer-events-none absolute right-[18%] top-24 hidden h-14 w-14 rounded-full bg-coral-soft md:block" />
         <div aria-hidden className="pointer-events-none absolute bottom-10 right-[30%] h-[22px] w-[22px] rounded-full bg-sun" />
         <div className={`${container} relative flex flex-col items-start pb-14 pt-14 md:pt-20`}>
-          <T k="sobre.eyebrow" as="p" className="eyebrow eyebrow-pill pill-stable anim-rise" />
+          <T k="sobre.eyebrow" as="p" className="eyebrow eyebrow-pill pill-stable" />
           <T
             k="about.title"
             as="h1"
-            className="anim-rise my-6 max-w-3xl [animation-delay:.08s]"
+            className="my-6 max-w-3xl"
           />
           <T
             k="about.text"
             as="p"
-            className="lead anim-rise max-w-3xl [animation-delay:.16s]"
+            className="lead max-w-3xl"
           />
         </div>
       </section>

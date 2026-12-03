@@ -2,7 +2,12 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { clickLabel, TRACK_ENDPOINT, type TrackPayload } from "@/lib/analytics";
+import {
+  campaignFromSearch,
+  clickLabel,
+  TRACK_ENDPOINT,
+  type TrackPayload,
+} from "@/lib/analytics";
 
 const SKIP_PATHS = ["/admin", "/perfil", "/entrar"];
 
@@ -36,7 +41,7 @@ function send(payload: TrackPayload) {
   }
 }
 
-// Conta visitas e cliques, sem cookies e sem identificar ninguém.
+// Conta visitas, cliques e o tempo em cada página, sem cookies e sem identificar ninguém.
 export default function Analytics() {
   const pathname = usePathname();
 
@@ -55,6 +60,7 @@ export default function Analytics() {
     }
 
     let origin = "";
+    let campaign = "";
     if (firstOfVisit) {
       try {
         const host = new URL(document.referrer).host.replace(/^www\./, "");
@@ -62,12 +68,52 @@ export default function Analytics() {
       } catch {
         // visita direta
       }
+      campaign = campaignFromSearch(location.search);
     }
 
     const now = Date.now();
-    if (lastView.path === pathname && now - lastView.at < 2000) return;
+    const duplicate = lastView.path === pathname && now - lastView.at < 2000;
     lastView = { path: pathname, at: now };
-    send({ k: "view", p: pathname, r: origin || undefined, n: firstOfVisit });
+    if (!duplicate) {
+      send({
+        k: "view",
+        p: pathname,
+        r: origin || undefined,
+        n: firstOfVisit,
+        u: campaign || undefined,
+      });
+    }
+
+    // Tempo na página: só conta o tempo com a aba à vista e envia uma vez, ao sair ou trocar de página.
+    let visibleSince: number | null = document.visibilityState === "visible" ? performance.now() : null;
+    let activeMs = 0;
+    let sent = false;
+
+    function pause() {
+      if (visibleSince !== null) {
+        activeMs += performance.now() - visibleSince;
+        visibleSince = null;
+      }
+    }
+    function report() {
+      pause();
+      const seconds = Math.round(activeMs / 1000);
+      if (sent || seconds < 1) return;
+      sent = true;
+      send({ k: "time", p: pathname, s: Math.min(seconds, 1800) });
+    }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") report();
+      else if (!sent) visibleSince = performance.now();
+    }
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", report);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", report);
+      report();
+    };
   }, [pathname]);
 
   useEffect(() => {

@@ -1,14 +1,17 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { saveSiteImageAction } from "@/app/admin/actions";
 import { useEditor } from "@/components/editor/EditorProvider";
-import ImageFramer, { type FramedImage } from "@/components/ImageFramer";
+import type { FramedImage } from "@/components/ImageFramer";
 import SitePhoto from "@/components/SitePhoto";
 import { fetchImageBlob, MAX_RAW_BYTES } from "@/lib/image-upload";
-import { createClient } from "@/lib/supabase/client";
 import type { SiteImage } from "@/lib/public-data";
 import { isFramable, siteImageFrames, type SiteImageKey } from "@/lib/site-image-keys";
+
+// A janela de enquadrar só é baixada quando alguém vai trocar a foto.
+const ImageFramer = dynamic(() => import("@/components/ImageFramer"), { ssr: false });
 
 const MAX_DIRECT_BYTES = 5 * 1024 * 1024;
 
@@ -51,6 +54,7 @@ export default function EditablePhoto({
   async function upload(blob: Blob, extension: string) {
     setBusy(true);
     setMessage(null);
+    const { createClient } = await import("@/lib/supabase/client");
     const supabase = createClient();
     const path = `${imageKey}/${Date.now()}.${extension}`;
     const { error } = await supabase.storage

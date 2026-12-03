@@ -13,7 +13,7 @@ import { getPublishedPosts } from "@/lib/posts";
 import { getSiteContent, getSiteImages } from "@/lib/public-data";
 import { plainText } from "@/lib/rich-text";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 const container = "mx-auto max-w-[1160px] px-6 md:px-10";
 
@@ -46,18 +46,18 @@ export default async function Home() {
           className={`${container} relative grid items-center gap-14 pb-14 pt-12 md:pt-20 lg:grid-cols-[1fr_1fr] lg:gap-16`}
         >
           <div className="flex flex-col items-start">
-            <T k="home.hero.eyebrow" as="p" className="eyebrow eyebrow-pill pill-shoe anim-rise" />
+            <T k="home.hero.eyebrow" as="p" className="eyebrow eyebrow-pill pill-shoe" />
             <T
               k="home.hero.headline"
               as="h1"
-              className="hero-title anim-rise my-6 [animation-delay:.08s]"
+              className="hero-title my-6"
             />
             <T
               k="home.hero.text"
               as="p"
-              className="lead anim-rise max-w-[540px] [animation-delay:.16s]"
+              className="lead max-w-[540px]"
             />
-            <div className="anim-rise mt-9 flex flex-wrap items-center gap-7 [animation-delay:.24s]">
+            <div className=" mt-9 flex flex-wrap items-center gap-7">
               <Link href="/sobre" className="btn btn-primary" data-track="Botão Saiba mais (início)">
                 <T k="home.hero.cta" />
                 <span aria-hidden>→</span>
@@ -68,7 +68,7 @@ export default async function Home() {
             </div>
           </div>
 
-          <figure className="arch-frame anim-rise [animation-delay:.12s]">
+          <figure className="arch-frame">
             <EditablePhoto
               imageKey="hero"
               image={images.hero}

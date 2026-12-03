@@ -8,6 +8,7 @@ import {
   deletePost,
   estimateReadMinutes,
   getPostByIdAdmin,
+  POSTS_TAG,
   updatePost,
   type PostInput,
 } from "@/lib/posts";
@@ -105,6 +106,7 @@ function readPostInput(
 }
 
 function revalidatePosts(...slugs: (string | undefined)[]) {
+  updateTag(POSTS_TAG);
   revalidatePath("/admin", "layout");
   revalidatePath("/equoterapia");
   revalidatePath("/");

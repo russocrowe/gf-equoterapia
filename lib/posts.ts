@@ -60,86 +60,46 @@ export function estimateReadMinutes(content: string): number {
   return Math.max(1, Math.round(words / 200));
 }
 
-type QueryError = { code?: string; message?: string } | null;
+export const POSTS_TAG = "posts";
 
-// Enquanto a migration 0007 não rodou, a coluna scheduled_at não existe: as consultas
-// voltam ao modo antigo (só publicadas) em vez de quebrar o site.
-function missingScheduleColumn(error: QueryError): boolean {
-  return Boolean(error) && (error?.message ?? "").includes("scheduled_at");
-}
+// Leitura pública das matérias: sem cookies (assim as páginas podem ficar em cache) e com cache
+// de 1 minuto. Ao publicar, agendar ou editar no painel o cache é limpo na hora; o minuto só
+// importa para uma matéria agendada aparecer no horário (sem ninguém clicar em nada).
+async function fetchLivePosts(extra: string): Promise<Post[]> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return [];
 
-// Matérias visíveis ao público: publicadas ou agendadas cujo horário já chegou.
-function liveQuery(supabase: SupabaseClient, scheduling: boolean) {
-  const base = supabase.from("posts").select("*");
-  return scheduling
-    ? base.or(`published.eq.true,scheduled_at.lte.${new Date().toISOString()}`)
-    : base.eq("published", true);
+  // Horário arredondado ao minuto: mantém a mesma chave de cache durante o minuto.
+  const minute = new Date(Math.floor(Date.now() / 60000) * 60000).toISOString();
+  // Enquanto a migration 0007 não rodou, a coluna scheduled_at não existe: cai para só publicadas.
+  const filters = [`or=(published.eq.true,scheduled_at.lte.${minute})`, "published=eq.true"];
+
+  for (const [index, filter] of filters.entries()) {
+    const response = await fetch(`${url}/rest/v1/posts?select=*&${filter}&${extra}`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      next: { tags: [POSTS_TAG], revalidate: 60 },
+    });
+    if (response.ok) return (await response.json()) as Post[];
+    const body = await response.text();
+    if (index === 0 && body.includes("scheduled_at")) continue;
+    throw new Error(`Não foi possível ler as matérias (${response.status}).`);
+  }
+  return [];
 }
 
 export async function getPublishedPosts(): Promise<Post[]> {
-  const supabase = await createServerSupabase();
-  for (const scheduling of [true, false]) {
-    const { data, error } = await liveQuery(supabase, scheduling).order("published_at", {
-      ascending: false,
-    });
-    if (error && scheduling && missingScheduleColumn(error)) continue;
-    if (error) throw error;
-    return data ?? [];
-  }
-  return [];
+  return fetchLivePosts("order=published_at.desc");
 }
 
 export async function getFeaturedPost(): Promise<Post | null> {
-  const supabase = await createServerSupabase();
-  for (const scheduling of [true, false]) {
-    const { data, error } = await liveQuery(supabase, scheduling)
-      .eq("featured", true)
-      .order("published_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error && scheduling && missingScheduleColumn(error)) continue;
-    if (error) throw error;
-    return data;
-  }
-  return null;
-}
-
-export async function getRelatedPosts(
-  category: string,
-  excludeId: string,
-): Promise<Post[]> {
-  const supabase = await createServerSupabase();
-  for (const scheduling of [true, false]) {
-    const { data, error } = await liveQuery(supabase, scheduling)
-      .eq("category", category)
-      .neq("id", excludeId)
-      .order("published_at", { ascending: false })
-      .limit(3);
-    if (error && scheduling && missingScheduleColumn(error)) continue;
-    if (error) throw error;
-
-    if (!data || data.length < 3) {
-      const { data: fallback, error: fallbackError } = await liveQuery(supabase, scheduling)
-        .neq("id", excludeId)
-        .order("published_at", { ascending: false })
-        .limit(3);
-      if (fallbackError) throw fallbackError;
-      return fallback ?? [];
-    }
-    return data;
-  }
-  return [];
+  const posts = await fetchLivePosts("featured=eq.true&order=published_at.desc&limit=1");
+  return posts[0] ?? null;
 }
 
 export async function getPostBySlug(slug: string): Promise<Post | null> {
-  const supabase = await createServerSupabase();
-  for (const scheduling of [true, false]) {
-    const { data, error } = await liveQuery(supabase, scheduling).eq("slug", slug).maybeSingle();
-    if (error && scheduling && missingScheduleColumn(error)) continue;
-    if (error) throw error;
-    return data;
-  }
-  return null;
+  const posts = await fetchLivePosts(`slug=eq.${encodeURIComponent(slug)}&limit=1`);
+  return posts[0] ?? null;
 }
 
 // --- Admin (authenticated) queries ---

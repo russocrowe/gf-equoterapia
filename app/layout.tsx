@@ -18,11 +18,13 @@ import { getCenterInfo } from "@/lib/public-data";
 import { SITE_NAME, filledValue } from "@/lib/site-config";
 
 // Títulos e texto das matérias: serifa com itálico de verdade.
+// Só os pesos usados (600 nos títulos e 400 em itálico nos destaques): bem mais leve que a
+// fonte variável completa.
 const sourceSerif = Source_Serif_4({
   variable: "--font-source-serif",
   subsets: ["latin"],
+  weight: ["400", "600"],
   style: ["normal", "italic"],
-  axes: ["opsz"],
 });
 
 // Texto corrido.
@@ -42,8 +44,9 @@ const montserrat = Montserrat({
 const cormorant = Cormorant_Garamond({
   variable: "--font-cormorant",
   subsets: ["latin"],
-  weight: ["500", "600"],
+  weight: ["500"],
   style: ["italic"],
+  preload: false,
 });
 
 const siteUrl = (

@@ -1,5 +1,3 @@
-import { createClient } from "@/lib/supabase/client";
-
 // Imagens das matérias: o navegador reduz e otimiza a foto antes de enviar,
 // então quem escreve não precisa se preocupar com o peso do arquivo.
 
@@ -91,6 +89,7 @@ export async function uploadPostBlob(
   extension: string,
   folder: "covers" | "inline",
 ): Promise<string> {
+  const { createClient } = await import("@/lib/supabase/client");
   const supabase = createClient();
   const path = `${folder}/${crypto.randomUUID()}.${extension}`;
   const { error } = await supabase.storage

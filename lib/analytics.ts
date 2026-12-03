@@ -3,11 +3,11 @@
 
 export const TRACK_ENDPOINT = "/api/e";
 
-export type TrackKind = "view" | "click";
+export type TrackKind = "view" | "click" | "time";
 
 export type TrackPayload = {
   k: TrackKind;
-  // Caminho da página (sem endereço do site nem parâmetros).
+  // Caminho da página (sem endereço do site e sem parâmetros).
   p: string;
   // Rótulo do clique (ex.: "whatsapp").
   t?: string;
@@ -15,6 +15,10 @@ export type TrackPayload = {
   r?: string;
   // Primeira página da visita.
   n?: boolean;
+  // Campanha do link (utm), só na primeira página da visita.
+  u?: string;
+  // Segundos que a pessoa ficou na página (só no tipo "time").
+  s?: number;
 };
 
 const BOT =
@@ -31,6 +35,38 @@ export function deviceFromUserAgent(userAgent: string): Device {
   if (/android/i.test(userAgent) && !/mobile/i.test(userAgent)) return "tablet";
   if (/mobi|iphone|ipod|android/i.test(userAgent)) return "mobile";
   return "desktop";
+}
+
+// Navegador (os de dentro de aplicativos contam à parte: o Instagram é onde muita gente chega).
+export function browserFromUserAgent(userAgent: string): string {
+  if (/instagram/i.test(userAgent)) return "Instagram (dentro do app)";
+  if (/fban|fbav|fb_iab/i.test(userAgent)) return "Facebook (dentro do app)";
+  if (/edg(e|a|ios)?\//i.test(userAgent)) return "Edge";
+  if (/opr\/|opera/i.test(userAgent)) return "Opera";
+  if (/samsungbrowser/i.test(userAgent)) return "Samsung Internet";
+  if (/firefox|fxios/i.test(userAgent)) return "Firefox";
+  if (/chrome|crios/i.test(userAgent)) return "Chrome";
+  if (/safari/i.test(userAgent)) return "Safari";
+  return "Outro";
+}
+
+export function osFromUserAgent(userAgent: string): string {
+  if (/windows/i.test(userAgent)) return "Windows";
+  if (/iphone|ipad|ipod/i.test(userAgent)) return "iOS";
+  if (/android/i.test(userAgent)) return "Android";
+  if (/mac os x|macintosh/i.test(userAgent)) return "macOS";
+  if (/cros/i.test(userAgent)) return "ChromeOS";
+  if (/linux/i.test(userAgent)) return "Linux";
+  return "Outro";
+}
+
+// "origem / meio / campanha" a partir dos parâmetros utm do endereço (ou "").
+export function campaignFromSearch(search: string): string {
+  const params = new URLSearchParams(search);
+  const parts = ["utm_source", "utm_medium", "utm_campaign"]
+    .map((name) => (params.get(name) ?? "").trim().toLowerCase())
+    .filter(Boolean);
+  return parts.join(" / ").slice(0, 120);
 }
 
 // Rótulo de um clique, ou "" quando o clique não deve ser contado.
@@ -54,7 +90,7 @@ export function clickLabel(href: string, track: string | null, ownHost: string):
 }
 
 // ---------------------------------------------------------------------------
-// Nomes para o painel
+// Nomes e contas para o painel
 // ---------------------------------------------------------------------------
 
 const BR_STATES: Record<string, string> = {
@@ -66,8 +102,27 @@ const BR_STATES: Record<string, string> = {
   SC: "Santa Catarina", SP: "São Paulo", SE: "Sergipe", TO: "Tocantins",
 };
 
+const BR_MACRO: Record<string, string> = {
+  AC: "Norte", AP: "Norte", AM: "Norte", PA: "Norte", RO: "Norte", RR: "Norte", TO: "Norte",
+  AL: "Nordeste", BA: "Nordeste", CE: "Nordeste", MA: "Nordeste", PB: "Nordeste",
+  PE: "Nordeste", PI: "Nordeste", RN: "Nordeste", SE: "Nordeste",
+  DF: "Centro-Oeste", GO: "Centro-Oeste", MT: "Centro-Oeste", MS: "Centro-Oeste",
+  ES: "Sudeste", MG: "Sudeste", RJ: "Sudeste", SP: "Sudeste",
+  PR: "Sul", RS: "Sul", SC: "Sul",
+};
+
 export function stateName(code: string): string {
   return BR_STATES[code.toUpperCase()] ?? code;
+}
+
+// Soma os estados por região do Brasil (Sudeste, Sul, ...).
+export function macroRegions(states: { nome: string; total: number }[]): { nome: string; total: number }[] {
+  const sums = new Map<string, number>();
+  for (const state of states) {
+    const region = BR_MACRO[state.nome.toUpperCase()];
+    if (region) sums.set(region, (sums.get(region) ?? 0) + state.total);
+  }
+  return [...sums.entries()].map(([nome, total]) => ({ nome, total })).sort((a, b) => b.total - a.total);
 }
 
 export function countryName(code: string): string {
@@ -88,4 +143,36 @@ export function deviceName(device: string): string {
 
 export function originName(origin: string): string {
   return origin === "direto" ? "Direto (digitou o endereço ou veio de um app)" : origin;
+}
+
+export function unknownName(name: string): string {
+  return name === "?" ? "Não identificado" : name;
+}
+
+export const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+// "1 min 20 s", "45 s"
+export function formatDuration(seconds: number | null | undefined): string {
+  if (!seconds || seconds < 1) return "—";
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest ? `${minutes} min ${rest} s` : `${minutes} min`;
+}
+
+// "há 3 min", "há 2 h"
+export function timeAgo(iso: string, now: number = Date.now()): string {
+  const diff = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
+  if (diff < 60) return "agora há pouco";
+  if (diff < 3600) return `há ${Math.round(diff / 60)} min`;
+  if (diff < 86400) return `há ${Math.round(diff / 3600)} h`;
+  return `há ${Math.round(diff / 86400)} d`;
+}
+
+// Variação em relação ao período anterior: { text: "+12%", tone: "up" | "down" | "flat" | "none" }
+export function delta(current: number, previous: number): { text: string; tone: "up" | "down" | "flat" | "none" } {
+  if (previous <= 0) return current > 0 ? { text: "novo", tone: "up" } : { text: "sem dados antes", tone: "none" };
+  const change = Math.round(((current - previous) / previous) * 100);
+  if (change === 0) return { text: "igual", tone: "flat" };
+  return { text: `${change > 0 ? "+" : ""}${change}%`, tone: change > 0 ? "up" : "down" };
 }
